@@ -2,6 +2,59 @@
 
 本版根据原始 `SKILL.md` 与 5 个 reference 的冲突点、RPFM/WH3 Lua 文档、TW Modding 教程核对后整理。
 
+## 2026-07-16 实测反馈：共用 shot type 导致切弹按钮名称串位
+
+1. 同场存在巨炮和炎霖火箭炮时，连续换选且不取消选择，二者共用的 `artillery_explosive` 副弹槽会保留上一单位的 display：巨炮后选火箭炮仍显示雷神炮弹，反向则显示末日火箭；取消选择后再选显示正常 `[实测/需随版本复查]`。
+2. 判断为游戏战斗 UI 对共用 shot type 槽的刷新/缓存缺陷，同时也是 MOD 让两种不同副弹复用同一 enum 时未规避的交互冲突；projectile、display 和 Loc 本身并未失效。
+3. 记录 MOD 侧规避方式：让预计同时出现的双弹药单位使用互不重叠的原版已有 enum，并选择 `requires_effect_enabling=false` 的槽；弹药名称和说明继续使用独立 `projectile_shot_type_display`。
+4. 炎霖火箭保持主弹 `artillery_canister`，末日火箭副弹改借 `artillery_poison` UI 槽，与巨炮的 `artillery_default` / `artillery_explosive` 完全分离。该枚举不添加毒伤，实际效果仍由 projectile 的伤害、爆炸、魔法和 contact 字段决定。
+5. 将“避免自建占位 enum”和“同场双弹药单位隔离 shot type UI 槽”提升到 `SKILL.md` 的新增兵种高层提醒，详细触发条件与判断方法保留在 `references/unit_creation_workflow.md`。
+
+## 2026-07-16 实测反馈：自建 shot type enum 触发战斗提示占位
+
+1. 炎霖末日火箭切换功能、单发数量和音频均生效后，战斗提示仍显示 `[PH]Projectile Name`、测试用弹丸数量 `10` 和 `[PH]Description`；说明自建 shot type enum 即使有图标及两组 Loc，也未进入原版弹药数据提示链 `[实测/需随版本复查]`。
+2. 复核当前原版全部 13 组常驻双 projectile：它们都组合 `projectile_shot_type_enum_tables` 已有 key，再通过 `projectile_shot_type_display` 提供具体弹药名与描述，没有任何一组为切弹临时派生 enum。
+3. 修正规则：优先采用原版有效 enum 配对，并保留独立 display。炎霖火箭按死啸者火箭结构使用主弹 `artillery_canister`、副弹 `artillery_explosive`；基础远程杀伤等数据交给战斗 UI 从实际 projectile 动态生成，display tooltip 只追加弹药特性描述。
+4. 本条取代此前“复制原 shot type 为新 enum 并补 enum Loc 即可”的初步判断；自建 enum 必须经过实际战斗数据提示完整性测试，不能只以切换按钮和 RPFM diagnostics 为成功标准。
+
+## 2026-07-16 实测反馈：切弹按钮说明与多发射点
+
+1. 根据炎霖火箭炮副弹切换按钮已有图标但没有说明的实测，曾补充自定义 shot type 的 `projectile_shot_type_displays_*` 与 `projectile_shot_type_enum_*` 两组 Loc；后续占位文本实测证明这只能让 UI 进入提示模板，不能保证模板读取到真实 projectile 数据，最终规则以上一节为准。
+2. 根据末日火箭副弹仍随炮架动画多发的反馈与本地 schema 说明，明确 `shots_per_volley` 主要是动画多发射点的参考字段，多数逻辑不读取；实际发射量还受每发射点的 `projectile_number`、`battlefield_engines_tables.gun_animation_table` 和单位 `num_engines` 共同影响。
+3. 记录兼容单发动画方案及风险：同 rig 存在单发炮动画时，可让炮架改用该动画，普通弹用 `projectile_number` 补回每轮数量，特殊弹保持 1；必须在游戏内复查普通弹出生点、弹药消耗和四门炮齐射表现。
+4. 补充特殊 projectile 音频并发控制：复制 `audio_projectiles_tables`，开启 once-per-volley，并用专用 `audio_projectile_limitations_tables` 限制并发；该链路只处理叠音，不会减少 projectile 实体 `[已查本地 schema / 需游戏内复查]`。
+
+## 2026-07-16 实测反馈：常驻切弹需要不同 shot type 与有效显示项
+
+1. 根据炎霖火箭炮首次测试中出现无图标、无备注空白技能的反馈，定位到其原版主 projectile 使用 `projectile_shot_type_display=placeholder`。
+2. 第二次测试补齐显示项后，兵种详情仍重复显示默认弹名称且战斗中没有切换按钮；进一步核对发现默认炎霖火箭与末日火箭都使用 `shot_type=artillery_explosive`。
+3. 本地 RPFM schema 明确说明：`missile_weapons_to_projectiles_tables` 要生效，默认 projectile 与备用 projectile 必须使用不同 shot type，且两者都必须具有 `projectile_shot_type_display`；当前原版全部 13 组双 projectile 武器也符合这一条件。
+4. 初步尝试曾让主弹保持原 shot type、备用弹引用复制出的独立 shot type；后续战斗提示占位反馈证明这条方案不完整，现已由“采用两个原版已有 enum + 两个独立 display”的规则取代。
+
+## 2026-07-16 轰炸 projectile 改作常驻火炮副弹
+
+1. 明确 `projectile_bombardments_tables` 的上空生成位置、高度和散布不属于 projectile；把军队轰炸技能弹丸改作炮管副弹时，需要显式继承载体火炮的射程、弹道、校准、装填和消失距离。
+2. 记录模型、飞行音效、伤害和爆炸效果可继续沿用 donor projectile/explosion，但技能用的短射程或特殊类别不应未经检查直接套入火炮。
+3. 补充常驻双 projectile 共用同一弹药池，无法用 `secondary_ammo` 单独限量；同时必须检查 `shots_per_volley`，避免载体的多连射让高伤害副弹一轮重复发射 `[已查原版 DB / 需游戏内复查]`。
+
+## 2026-07-16 遭遇战常驻双弹药纯 DB 链路
+
+1. 区分两类弹药切换：亚雷鸣炮式 `unit_missile_weapon_junctions` + `enable` effect 是条件解锁；鹰爪/收割者弩炮式“当前主 missile weapon 的默认 projectile + 备用 projectile”是常驻双弹药。
+2. 明确弹药切换按钮不是 `land_units_to_unit_abilites_junctions_tables` 中的普通技能，不能把 projectile 或 enable effect 直接当 ability 挂给单位。
+3. 记录无脚本遭遇战方案：让单位当前实际使用的 missile weapon 在 `missile_weapons_to_projectiles_tables` 直接包含备用 projectile，并移除备用 weapon junction 的 enable 门控和战役 first-tick bundle；`supports_upgrades` 不是必要条件 `[已查原版 DB / 需游戏内复查]`。
+
+## 2026-07-16 `low` 弹道最近距离规则
+
+1. 根据本地 schema 核对，`projectiles_tables` 提供 `minimum_range` 与 `max_elevation`，但没有最低仰角字段；`minimum_range` 默认值为 0。
+2. 补充同高目标的 low 低角解公式：`angle = 0.5 * asin(gravity * range / velocity^2)`。当 `minimum_range=0` 且无其他最低角约束时，距离趋近 0，发射角也趋近 0 度；`max_elevation` 仅限制最高角，不会反向产生最低射程。
+3. 保留游戏内限制说明：炮口/目标高差、模型碰撞、友军遮挡、射击动画和近战状态仍可能使实际最近开火距离大于数学极限 `[已查本地 schema 与公式 / 需游戏内复查]`。
+
+## 2026-07-16 实测反馈：`dual_low_fixed` 双分支弹道
+
+1. 根据本地 schema 字段说明，明确 fixed 分支使用 `fixed_elevation`，`muzzle_velocity` 与 `max_elevation` 在该分支不参与；因此 fixed 分支会按目标距离和高差反算实际速度。
+2. 根据当前原版 `projectiles_tables` 快照统计，1067 个 projectile 中有 340 个使用 `dual_low_fixed`；其中 250 个的 `fixed_elevation=45`，说明该枚举普遍用于为弓弩、投掷物和少量火炮提供固定角备用分支。
+3. 根据用户游戏内同距离出现两种射角的实测，补充 `dual_low_fixed` 应理解为 low 与 fixed 两套求解策略，而不是 low/high 两个同速抛物线解；不同射手的低角路径是否受友军、地形或建筑遮挡，会使同一轮齐射混用低角定速分支与固定角变速分支 `[实测/需随版本复查]`。
+
 ## 2026-07-10 流程补充：游戏版本更新后的 schema/dependencies 复查
 
 1. 增加 WH3/RPFM 更新后的兼容复查流程：先检查 RPFM schema、dependencies/cache 与当前游戏数据，再判断具体 MOD 是否需要更新。

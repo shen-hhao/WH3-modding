@@ -1,0 +1,3 @@
+key	near_inside	near_outside	far_inside	far_outside	uncapped
+#audio_projectile_limitations_tables;1;db/audio_projectile_limitations_tables/!!cthgco_grand_cannon_overwrite					
+cthgco_warpstorm_doomrocket_single	1	1	1	1	false
