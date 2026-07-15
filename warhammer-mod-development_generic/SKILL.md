@@ -61,6 +61,8 @@ description: "全面战争：战锤3（Total War: WARHAMMER III）MOD 开发辅�
 - 360 度骑射同时核对 rider entity、battle personality、`land_units_tables.man_entity`；有坐骑时还要核对专用 mount entity 的 `fire_arc_close`。
 - 多模型骑乘单位要复查 `num_men`、`num_mounts`、`rank_depth`、`spacing`、`can_dismember`、碰撞和质量。
 - 可切换弹药若原版 donor 由科技/效果解锁，不要只加 `unit_missile_weapon_junctions`；还要查 `effect_bonus_value_missile_weapon_junctions_tables.enable`，并保证 enable effect 在战役或目标上下文中生效。
+- 常驻双弹药应让当前 missile weapon 的默认/备用 projectile 使用两个原版已注册且不同的 `shot_type`，并各自提供有效 `projectile_shot_type_display`；不要只为满足“不同”而随意新建 enum，否则战斗提示可能退回 `[PH]` 占位模板。
+- 同场会连续换选的多种双弹药单位还应避免复用同一个 `shot_type` 槽却绑定不同 display；战斗 UI 可能缓存上一单位的弹药名称。可选用互不重叠、`requires_effect_enabling=false` 的原版 enum 作为 UI 槽，实际伤害、状态、爆炸与魔法效果仍按 projectile 字段核对。
 - 轮式火炮/车体单位的速度和射界不一定只读炮身 entity；同时核对 `articulated_record`、`land_unit_articulated_vehicles_tables`、articulated entity、牵引 `mount`/mount entity，以及必要时的 `first_person_engines_tables`。
 
 ## 指南维护

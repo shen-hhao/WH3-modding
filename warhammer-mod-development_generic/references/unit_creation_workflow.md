@@ -123,9 +123,12 @@
 - `projectiles_tables.projectile_number`、`shots_per_volley`、`burst_size`、`burst_shot_delay` 属于不同层级，需按动画实测。
 - 普通弓箭/骑射动画可能不明显表现 `shots_per_volley` 散布；可测试 `shots_per_volley=1` 配合提高 `projectile_number` `[实测/需随版本复查]`。
 - `base_reload_time` 过低可能被 UI、战斗引擎或动画周期限制；本项目曾出现设为 2 秒但游戏显示仍接近 4 秒的情况 `[实测/需随版本复查]`。
-- 制作可切换弹药时，可参考亚雷鸣炮链路：`unit_missile_weapon_junctions_tables` 给单位追加可切换 missile weapon，`missile_weapons_to_projectiles_tables` 把该 missile weapon 指向替换 projectile；若再用 `effect_bonus_value_missile_weapon_junctions_tables` 的 `enable` bonus 绑定 effect，则该切换弹药会变成科技/效果解锁。若希望自用 MOD 默认可切换，可先测试只追加 ungated junction `[已查原版 DB / 需游戏内复查]`。
-- 调 projectile 弹道时先区分 `trajectory_sight`：本地 schema 说明 `muzzle_velocity` 与 `max_elevation` 在 fixed trajectory 下不使用；`fixed` 可强制高抛但弹速可能不按设定生效，`dual_low_fixed` 可能在无遮挡目标上优先走低平分支，不等于强制曲射。`gravity=-1` 是使用默认/正常重力的特殊值，不应按 `-2=两倍重力` 理解；需要额外下坠时使用正数并按游戏内轨迹复查。在同一弹速、重力和距离存在两组抛物线解时，可把 `low` / `high` 理解为取低角解/高角解；`high` 在高速重炮测试中会强制或倾向最大角/高角分支，近距离目标可能几乎垂直向上发射，但能保留更远的理论射程；需要“曲射且弹速参与”时优先测试非 fixed 的分支，并进战斗实测 `[实测/需随版本复查]`。
+- 制作可切换弹药时先区分两种链路。常驻双弹药可让单位当前实际使用的 `missile_weapons_tables` 行以 `default_projectile` 指向弹药 A，再用 `missile_weapons_to_projectiles_tables` 将同一个 missile weapon 指向弹药 B；原版鹰爪弩炮、收割者弩炮和死亡尖啸火箭采用这一结构。科技/效果解锁型则参考亚雷鸣炮：`unit_missile_weapon_junctions_tables` 追加备用 missile weapon，再用 `effect_bonus_value_missile_weapon_junctions_tables` 的 `enable` bonus 控制该 junction `[已查原版 DB / 需游戏内复查]`。
+- 调 projectile 弹道时先区分 `trajectory_sight`：本地 schema 说明 `fixed` trajectory 使用 `fixed_elevation`，而 `muzzle_velocity` 与 `max_elevation` 不参与 fixed 分支；因此 fixed 分支会按距离和高差反算实际速度，单改 `muzzle_velocity` 可能不生效。`low` / `high` 则可理解为同一弹速、重力和距离存在两组抛物线解时分别取低角解/高角解 `[已查本地 schema / 需随版本复查]`。
+- `dual_low_fixed` 是 low 与 fixed 两套求解策略并存，不是 low/high 两个同速抛物线解：低角路径可用时通常采用定速、变角度的 low 分支；低角路径受友军、地形或建筑遮挡时可回退到固定 `fixed_elevation`、变速度的 fixed 分支。不同射手的遮挡条件不同，因此同一目标、近似同一距离甚至同一轮齐射可能出现两种射角；短距离 fixed 分支还可能表现为明显变慢的高抛射击 `[实测/需随版本复查]`。
+- `gravity=-1` 是使用默认/正常重力的特殊值，不应按 `-2=两倍重力` 理解；需要额外下坠时使用正数并按游戏内轨迹复查。`high` 在高速重炮测试中会强制或倾向最大角/高角分支，近距离目标可能几乎垂直向上发射，但能保留更远的理论射程；需要“曲射且弹速参与”时优先测试非 fixed 的分支，并进战斗实测 `[实测/需随版本复查]`。
 - 若要指定某个距离的发射角度，可用 `gravity = velocity^2 * sin(2 * angle) / range` 反推；`low` 与 `high` 都使用同一公式，只是取低角解或高角解。随后可用 `range = velocity^2 * sin(2 * angle) / gravity` 估算某个仰角对应的可解距离，用 45 度估算理论最远射程。例：1000 弹速、45 度最远 750m 时 `gravity≈1333.33`；同一重力下 88 度约对应最近 52.32m `[实测/需随版本复查]`。
+- 对同高目标，`low` 分支的低角解可写为 `angle = 0.5 * asin(gravity * range / velocity^2)`；若 `projectiles_tables.minimum_range=0` 且没有其他最低仰角约束，则距离趋近 0 时发射角也趋近 0 度。`max_elevation` 只限制最高仰角，不会产生正数最低射程；但炮口/目标高差、模型碰撞、友军遮挡、动画和近战状态仍可能形成游戏内实际死区 `[已查本地 schema 与公式 / 需游戏内复查]`。
 - 调射程时同时检查 `effective_range`、`calibration_distance`、`expiry_range`，并保持各列原版格式。当前原版 `projectiles_tables` 中 `effective_range` 与 `expiry_range` 使用整数格式，`calibration_distance` 使用小数格式；若把整数列写成 `333.3333` 这类小数，RPFM 可能无法正常识别/导入该行 `[已查原版 DB / 需随版本复查]`。
 - 建筑伤害、友军伤害、建筑倍率通常在 projectile 对应字段里，先查原版同列含义。
 
@@ -194,6 +197,19 @@ Loc key 不要套单一模板：
 - `[实测/需随版本复查]` 可切换弹药不一定只靠 `unit_missile_weapon_junctions_tables` + `missile_weapons_to_projectiles_tables` 就显示按钮；如果 donor 的切换弹药由科技/效果解锁，未激活 enable 效果时战役战斗 UI 可能没有切换键。
 - 参考亚雷鸣炮、震旦巨炮霰弹等链路时，若存在 `effect_bonus_value_missile_weapon_junctions_tables` 的 `bonus_value_id=enable` 行，应同步给新 `unit_missile_weapon_junctions` 建立专用 enable effect，并保证该 effect 在目标上下文生效。
 - 自用战役 MOD 想让单位开局自带切换弹药时，可创建隐藏 `effect_bundles_tables` bundle，将自定义 enable effect 以 donor 相同 force scope 挂入 `effect_bundles_to_effects_junctions_tables`，再用 `script/campaign/mod/*.lua` 在 first tick 给相关 faction 永久施加。自定义战斗是否显示仍需游戏内单独复查。
+
+## 2026-07-16 遭遇战常驻双弹药 DB 链路补充
+
+- `[已查原版 DB / 需游戏内复查]` 弹药切换按钮不是普通 `unit ability`。亚雷鸣炮的 `land_units_to_unit_abilites_junctions_tables` 只有单位被动能力；“雷神炮弹”来自 missile weapon/projectile 链路，不能把 projectile 或 enable effect 当作 ability key 挂入该表。
+- 无脚本且需要在战役、遭遇战都常驻显示时，让火炮当前实际使用的 missile weapon 同时拥有 `default_projectile` 与 `missile_weapons_to_projectiles_tables` 备用 projectile。不要再把这套双弹药 weapon 放进受 `enable` 控制的 `unit_missile_weapon_junctions_tables`；战役 first-tick effect bundle 也不会为遭遇战提供解锁上下文。
+- 原版鹰爪弩炮和收割者弩炮的 `units_custom_battle_permissions_tables.supports_upgrades=false`，仍使用主武器双 projectile 结构，因此该字段不是弹药切换按钮的必要条件。迁移到新火炮后仍需在战役与遭遇战分别实测按钮、两种弹药伤害和弹药池。
+- `[实测/已查本地 schema / 需随版本复查]` 常驻双 projectile 必须同时满足两个条件：默认弹与备用弹的 `projectiles_tables.shot_type` 不同，并且两者都有有效的 `projectile_shot_type_display`。本地 schema 对 `missile_weapons_to_projectiles_tables.projectile` 明确记录了这两个要求；当前原版 13 组双 projectile 武器也全部使用不同 shot type。如果两弹使用同一个 shot type，即使显示 key 不同，兵种详情仍可能重复显示默认弹名称，战斗中不生成切换按钮；若显示项为 `placeholder`，还会出现无图标、无名称和无提示的空白入口。优先从原版有效组合中选两个语义接近的已有 enum，例如火箭主副弹可参考死啸者的 `artillery_canister` + `artillery_explosive`，再为两弹建立独立 display、图标与 onscreen name/tooltip Loc。
+- `[实测/已查原版双弹药 DB 与 Loc / 需随版本复查]` 不要仅为满足“shot type 必须不同”而复制一个自定义 `projectile_shot_type_enum_tables` key。炎霖火箭测试中，自建 enum 即使补齐 `projectile_shot_type_enum_*` 和 `projectile_shot_type_displays_*` 两组 Loc，战斗切换提示仍退回 `[PH]Projectile Name`、测试用弹丸数量和 `[PH]Description`。原版 13 组常驻双 projectile 均组合已有 enum；改为已有 enum 配对、保留自定义 display 后，才能让战斗 UI 从实际 projectile 动态生成基础远程数据，并在其后追加 display tooltip。自建 enum 只有在游戏 UI 实测完整支持后才可采用。
+- `[实测/需随版本复查]` 同一场战斗中若两种可切弹单位共用同一个 `shot_type`、但该槽对应不同 `projectile_shot_type_display`，连续换选且不先取消选择时，切弹按钮可能沿用上一单位的名称；先取消选择再选则正常，说明 projectile 与 Loc 数据本身有效，但战斗 UI 没有刷新共用 enum 槽。MOD 侧可让预计会同时出现的两种单位使用互不重叠的原版已有 shot type 组合来规避，并优先选择 `requires_effect_enabling=false` 的 enum；具体弹药名称和说明继续由独立 display 提供。若借用名称语义不相符的 enum，只把它当 UI 槽使用，并确认 `contact_stat_effect`、伤害、爆炸和魔法属性没有被误改。
+- `[已查原版 DB / 需游戏内复查]` 将军队技能/轰炸技能的 projectile 改作火炮备用弹时，`projectile_bombardments_tables.launch_source/launch_height/radius_spread` 不属于 projectile 本身，不会随备用弹映射继承。应复制 donor projectile 的模型、音效、伤害、爆炸和物理效果，再显式采用载体火炮的 `trajectory_sight`、射程、最低射程、仰角、弹速、重力、校准、装填和 `expiry_range`，否则可能只保留技能用短射程或错误发射位置。
+- 常驻双 projectile 共用同一个 missile weapon 的弹药池，不能用 `land_units_tables.secondary_ammo` 单独限制其中一种 projectile。还要单独复查 `shots_per_volley`：载体普通火箭的多连射不应机械复制给高伤害单枚副弹，否则每门火炮会在一轮内连续发射多枚特殊弹 `[已查原版 DB / 需游戏内复查]`。
+- `[已查本地 schema / 需游戏内复查]` `shots_per_volley` 只是供部分系统参考的动画多发射点数量，schema 明确提示多数逻辑并不读取它；`projectile_number` 才是每个发射点/发射事件生成的 projectile 数量。多管火炮总发射量还会叠加 `battlefield_engines_tables.gun_animation_table` 的发射事件和 `land_units_tables.num_engines`。若备用弹改成 `shots_per_volley=1` 后仍多发，应核对炮架动画；可在同 rig 有兼容单发动画时改用单发动画，并用主弹的 `projectile_number` 补回普通弹每轮数量，但弹药消耗、出生点和齐射观感必须进战斗复查。
+- `[已查本地 schema / 需游戏内复查]` 特殊弹多门齐射造成飞行音效叠加时，可复制 `audio_projectiles_tables` 行，设置 `*_only_trigger_once_per_volley`，并让 `limitation` 指向专用 `audio_projectile_limitations_tables` 行；同时检查对应 `limitation_scale_*` 不为 0，否则该阶段可能不计入并发限制。该方法只限制声音，不会减少实体 projectile 数量。
 
 ## 2026-07-10 火炮 articulated entity 实测补充
 

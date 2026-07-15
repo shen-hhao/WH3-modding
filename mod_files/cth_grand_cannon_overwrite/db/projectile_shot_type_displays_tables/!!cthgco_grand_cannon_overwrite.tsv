@@ -1,0 +1,4 @@
+key	ui_sound_event	icon_name
+#projectile_shot_type_displays_tables;1;db/projectile_shot_type_displays_tables/!!cthgco_grand_cannon_overwrite		
+cthgco_fire_rain_rocket	UI_BAT_SABL_Generic_Enable	wh3_cp1_ability_unit_bombardment
+cthgco_warpstorm_doomrocket	UI_BAT_SABL_Generic_Enable	wh2_dlc12_army_abilities_warpstorm_doomrocket

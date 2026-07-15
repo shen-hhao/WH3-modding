@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import csv
-import math
 import re
 import struct
 import time
@@ -26,16 +25,26 @@ SCHEMA_PATH = (
 
 TARGET_UNIT = "wh3_main_cth_art_grand_cannon_0"
 PEASANT_SPEARS = "wh3_main_cth_inf_peasant_spearmen_1"
+FIRE_RAIN_UNIT = "wh3_main_cth_art_fire_rain_rocket_battery_0"
+FIRE_RAIN_ENGINE = "wh3_main_cth_art_fire_rain_rocket_battery"
+FIRE_RAIN_WEAPON = "wh3_main_cth_rocket"
+DOOMROCKET_PROJECTILE = "wh2_dlc12_army_abilities_warpstorm_doomrocket"
 
 NEW_MELEE_WEAPON = "cthgco_cth_grand_cannon_melee_ap60"
 NEW_MISSILE_WEAPON = "cthgco_cth_grand_cannon_high_1000_750"
-NEW_MISSILE_WEAPON_EXPLOSIVE = "cthgco_cth_grand_cannon_high_1000_750_explosive"
 NEW_PROJECTILE = "cthgco_cth_grand_cannon_high_1000_750"
 NEW_PROJECTILE_EXPLOSIVE = "cthgco_cth_grand_cannon_high_1000_750_explosive"
 NEW_PROJECTILE_EXPLOSION = "cthgco_cth_grand_cannon_high_1000_750_explosion"
-NEW_MISSILE_WEAPON_JUNCTION_ID = "907201001"
-ENABLE_EXPLOSIVE_EFFECT = "cthgco_effect_enable_grand_cannon_explosive_ammo"
-ENABLE_EXPLOSIVE_BUNDLE = "cthgco_bundle_grand_cannon_explosive_ammo"
+NEW_FIRE_RAIN_MISSILE_WEAPON = "cthgco_cth_fire_rain_rocket_dual"
+NEW_FIRE_RAIN_PROJECTILE = "cthgco_cth_fire_rain_rocket_standard"
+NEW_FIRE_RAIN_DOOMROCKET_PROJECTILE = "cthgco_cth_fire_rain_warpstorm_doomrocket"
+NEW_FIRE_RAIN_SHOT_DISPLAY = "cthgco_fire_rain_rocket"
+NEW_DOOMROCKET_SHOT_DISPLAY = "cthgco_warpstorm_doomrocket"
+FIRE_RAIN_PRIMARY_SHOT_TYPE = "artillery_canister"
+FIRE_RAIN_DOOMROCKET_SHOT_TYPE = "artillery_poison"
+NEW_DOOMROCKET_AUDIO = "cthgco_warpstorm_doomrocket_single"
+NEW_DOOMROCKET_AUDIO_LIMITATION = "cthgco_warpstorm_doomrocket_single"
+FIRE_RAIN_SINGLE_SHOT_ANIMATION = "wm_grand_cannon_01_cannon"
 NEW_ARTICULATED_RECORD = "cthgco_cth_art_grand_cannon_articulation_fast"
 NEW_ARTICULATED_ENTITY = "cthgco_cth_art_grand_cannon_articulation_fast"
 NEW_DRAUGHT_MOUNT = "cthgco_cth_mnt_oxen_draught_artillery_fast"
@@ -43,8 +52,18 @@ NEW_DRAUGHT_ENTITY = "cthgco_cth_veh_oxen_draught_artillery_fast"
 NEW_ENGINE = "cthgco_cth_art_grand_cannon_fast"
 NEW_ENGINE_ENTITY = "cthgco_cth_art_grand_cannon_fast"
 NEW_CREW_ENTITY = "cthgco_cth_artillery_crew_fast"
-CAMPAIGN_SCRIPT = "cthgco_grand_cannon_ammo.lua"
 INTERNAL = "!!cthgco_grand_cannon_overwrite"
+LOC_INTERNAL = "cthgco_grand_cannon_overwrite_CN"
+
+OBSOLETE_SOURCES = (
+    "db/unit_missile_weapon_junctions_tables/!!cthgco_grand_cannon_overwrite.tsv",
+    "db/effects_tables/!!cthgco_grand_cannon_overwrite.tsv",
+    "db/effect_bonus_value_missile_weapon_junctions_tables/!!cthgco_grand_cannon_overwrite.tsv",
+    "db/effect_bundles_tables/!!cthgco_grand_cannon_overwrite.tsv",
+    "db/effect_bundles_to_effects_junctions_tables/!!cthgco_grand_cannon_overwrite.tsv",
+    "db/projectile_shot_type_enum_tables/!!cthgco_grand_cannon_overwrite.tsv",
+    "script/campaign/mod/cthgco_grand_cannon_ammo.lua",
+)
 
 
 def read_tsv(table: str):
@@ -86,31 +105,26 @@ def write_db_tsv(table: str, header: list[str], version: int, rows: list[dict[st
     return path
 
 
-def write_campaign_script() -> Path:
-    out_dir = MOD_ROOT / "script" / "campaign" / "mod"
+def write_loc_tsv(rows: list[dict[str, str]]):
+    out_dir = MOD_ROOT / "text" / "db"
     out_dir.mkdir(parents=True, exist_ok=True)
-    path = out_dir / CAMPAIGN_SCRIPT
-    path.write_text(
-        f"""local CTHGCO_AMMO_BUNDLE = "{ENABLE_EXPLOSIVE_BUNDLE}"
-
-cm:add_first_tick_callback(function()
-\tlocal faction_list = cm:get_faction_list()
-
-\tfor i = 0, faction_list:num_items() - 1 do
-\t\tlocal faction = faction_list:item_at(i)
-
-\t\tif faction and not faction:is_null_interface() then
-\t\t\tcm:apply_effect_bundle(CTHGCO_AMMO_BUNDLE, faction:name(), -1)
-\t\tend
-\tend
-end)
-""",
-        encoding="utf-8",
-    )
+    path = out_dir / f"{LOC_INTERNAL}.loc.tsv"
+    with path.open("w", encoding="utf-8", newline="") as f:
+        writer = csv.writer(f, delimiter="\t", lineterminator="\n")
+        writer.writerow(["key", "text", "tooltip"])
+        writer.writerow([f"#Loc;1;text/db/{LOC_INTERNAL}.loc", "", ""])
+        for row in rows:
+            writer.writerow([row["key"], row["text"], row.get("tooltip", "false")])
     return path
 
 
+def remove_obsolete_sources() -> None:
+    for relative_path in OBSOLETE_SOURCES:
+        (MOD_ROOT / relative_path).unlink(missing_ok=True)
+
+
 def prepare_sources():
+    remove_obsolete_sources()
     generated = []
 
     land_header, land_table, land_version, land_rows = read_tsv("land_units_tables")
@@ -172,14 +186,14 @@ def prepare_sources():
     missile_weapon = row_by(missile_rows, "key", "wh3_main_cth_grand_cannon_ball")
     original_projectile_key = missile_weapon["default_projectile"]
     missile_weapon.update({"key": NEW_MISSILE_WEAPON, "default_projectile": NEW_PROJECTILE})
-    explosive_missile_weapon = dict(missile_weapon)
-    explosive_missile_weapon.update(
+    fire_rain_weapon = row_by(missile_rows, "key", FIRE_RAIN_WEAPON)
+    fire_rain_weapon.update(
         {
-            "key": NEW_MISSILE_WEAPON_EXPLOSIVE,
-            "default_projectile": NEW_PROJECTILE,
+            "key": NEW_FIRE_RAIN_MISSILE_WEAPON,
+            "default_projectile": NEW_FIRE_RAIN_PROJECTILE,
         }
     )
-    generated.append(write_db_tsv(missile_table, missile_header, missile_version, [missile_weapon, explosive_missile_weapon]))
+    generated.append(write_db_tsv(missile_table, missile_header, missile_version, [missile_weapon, fire_rain_weapon]))
 
     projectile_header, projectile_table, projectile_version, projectile_rows = read_tsv("projectiles_tables")
     projectile = row_by(projectile_rows, "key", original_projectile_key)
@@ -187,16 +201,16 @@ def prepare_sources():
     original_expiry_range = int(projectile["expiry_range"])
     original_damage = int(projectile["damage"])
     original_ap_damage = int(projectile["ap_damage"])
-    muzzle_velocity = 1000.0
-    max_arc_range = 750
-    max_elevation = 88.0
+    muzzle_velocity = 400.0
+    max_arc_range = 600
+    max_elevation = 45.0
     arc_gravity = muzzle_velocity * muzzle_velocity / max_arc_range
-    min_arc_range = math.ceil(muzzle_velocity * muzzle_velocity * math.sin(math.radians(max_elevation * 2)) / arc_gravity)
-    expiry_range = math.floor(max_arc_range * original_expiry_range / original_range)
+    min_arc_range = 0
+    expiry_range = 1200
     projectile.update(
         {
             "key": NEW_PROJECTILE,
-            "trajectory_sight": "high",
+            "trajectory_sight": "low",
             "effective_range": str(max_arc_range),
             "minimum_range": str(min_arc_range),
             "max_elevation": str(int(max_elevation)),
@@ -227,7 +241,117 @@ def prepare_sources():
             "building_damage_multiplier": fmt_f32(float(projectile["building_damage_multiplier"]) * 2),
         }
     )
-    generated.append(write_db_tsv(projectile_table, projectile_header, projectile_version, [projectile, explosive_projectile]))
+
+    fire_rain_projectile = row_by(projectile_rows, "key", FIRE_RAIN_WEAPON)
+    fire_rain_projectile.update(
+        {
+            "key": NEW_FIRE_RAIN_PROJECTILE,
+            "shot_type": FIRE_RAIN_PRIMARY_SHOT_TYPE,
+            "projectile_number": "7",
+            "shots_per_volley": "1",
+            "projectile_shot_type_display": NEW_FIRE_RAIN_SHOT_DISPLAY,
+        }
+    )
+    doomrocket_projectile = row_by(projectile_rows, "key", DOOMROCKET_PROJECTILE)
+    fire_rain_doomrocket = dict(doomrocket_projectile)
+    for field in (
+        "category",
+        "trajectory_sight",
+        "effective_range",
+        "minimum_range",
+        "max_elevation",
+        "muzzle_velocity",
+        "marksmanship_bonus",
+        "spread",
+        "base_reload_time",
+        "calibration_distance",
+        "calibration_area",
+        "gravity",
+        "fixed_elevation",
+        "expiry_range",
+    ):
+        fire_rain_doomrocket[field] = fire_rain_projectile[field]
+    fire_rain_doomrocket.update(
+        {
+            "key": NEW_FIRE_RAIN_DOOMROCKET_PROJECTILE,
+            "shot_type": FIRE_RAIN_DOOMROCKET_SHOT_TYPE,
+            "projectile_number": "1",
+            "burst_size": "1",
+            "burst_shot_delay": "0.0000",
+            "shots_per_volley": "1",
+            "projectile_audio": NEW_DOOMROCKET_AUDIO,
+            "projectile_shot_type_display": NEW_DOOMROCKET_SHOT_DISPLAY,
+        }
+    )
+    generated.append(
+        write_db_tsv(
+            projectile_table,
+            projectile_header,
+            projectile_version,
+            [projectile, explosive_projectile, fire_rain_projectile, fire_rain_doomrocket],
+        )
+    )
+
+    shot_display_header, shot_display_table, shot_display_version, shot_display_rows = read_tsv(
+        "projectile_shot_type_displays_tables"
+    )
+    fire_rain_shot_display = row_by(shot_display_rows, "key", "deathshrieker_cluster")
+    fire_rain_shot_display.update(
+        {
+            "key": NEW_FIRE_RAIN_SHOT_DISPLAY,
+            "icon_name": "wh3_cp1_ability_unit_bombardment",
+        }
+    )
+    doomrocket_shot_display = row_by(shot_display_rows, "key", "deathshrieker_demolition")
+    doomrocket_shot_display.update(
+        {
+            "key": NEW_DOOMROCKET_SHOT_DISPLAY,
+            "icon_name": "wh2_dlc12_army_abilities_warpstorm_doomrocket",
+        }
+    )
+    generated.append(
+        write_db_tsv(
+            shot_display_table,
+            shot_display_header,
+            shot_display_version,
+            [fire_rain_shot_display, doomrocket_shot_display],
+        )
+    )
+
+    audio_header, audio_table, audio_version, audio_rows = read_tsv("audio_projectiles_tables")
+    doomrocket_audio = row_by(audio_rows, "key", "wh2_dlc12_ability_warpstorm_doomrocket")
+    doomrocket_audio.update(
+        {
+            "key": NEW_DOOMROCKET_AUDIO,
+            "inflight_only_trigger_once_per_volley": "true",
+            "limitation": NEW_DOOMROCKET_AUDIO_LIMITATION,
+            "limitation_scale_inflight": "1.0000",
+        }
+    )
+    generated.append(write_db_tsv(audio_table, audio_header, audio_version, [doomrocket_audio]))
+
+    audio_limit_header, audio_limit_table, audio_limit_version, audio_limit_rows = read_tsv(
+        "audio_projectile_limitations_tables"
+    )
+    doomrocket_audio_limit = row_by(audio_limit_rows, "key", "magic")
+    doomrocket_audio_limit.update(
+        {
+            "key": NEW_DOOMROCKET_AUDIO_LIMITATION,
+            "near_inside": "1",
+            "near_outside": "1",
+            "far_inside": "1",
+            "far_outside": "1",
+            "uncapped": "false",
+        }
+    )
+    generated.append(
+        write_db_tsv(
+            audio_limit_table,
+            audio_limit_header,
+            audio_limit_version,
+            [doomrocket_audio_limit],
+        )
+    )
 
     explosion_header, explosion_table, explosion_version, explosion_rows = read_tsv("projectiles_explosions_tables")
     little_grom_explosion = row_by(explosion_rows, "key", "wh3_main_ksl_little_grom_cannon_ball_explosive")
@@ -244,62 +368,11 @@ def prepare_sources():
     generated.append(write_db_tsv(explosion_table, explosion_header, explosion_version, [explosion]))
 
     mwp_header, mwp_table, mwp_version, _ = read_tsv("missile_weapons_to_projectiles_tables")
-    mwp_rows = [{"missile_weapon": NEW_MISSILE_WEAPON_EXPLOSIVE, "projectile": NEW_PROJECTILE_EXPLOSIVE}]
+    mwp_rows = [
+        {"missile_weapon": NEW_MISSILE_WEAPON, "projectile": NEW_PROJECTILE_EXPLOSIVE},
+        {"missile_weapon": NEW_FIRE_RAIN_MISSILE_WEAPON, "projectile": NEW_FIRE_RAIN_DOOMROCKET_PROJECTILE},
+    ]
     generated.append(write_db_tsv(mwp_table, mwp_header, mwp_version, mwp_rows))
-
-    weapon_junction_header, weapon_junction_table, weapon_junction_version, _ = read_tsv("unit_missile_weapon_junctions_tables")
-    weapon_junction_rows = [
-        {
-            "id": NEW_MISSILE_WEAPON_JUNCTION_ID,
-            "missile_weapon": NEW_MISSILE_WEAPON_EXPLOSIVE,
-            "unit": TARGET_UNIT,
-            "battle_entity_stats_override": "",
-        }
-    ]
-    generated.append(write_db_tsv(weapon_junction_table, weapon_junction_header, weapon_junction_version, weapon_junction_rows))
-
-    effects_header, effects_table, effects_version, effects_rows = read_tsv("effects_tables")
-    enable_effect = row_by(effects_rows, "effect", "wh3_main_effect_projectile_enable_explosive_ksl_little_grom")
-    enable_effect.update({"effect": ENABLE_EXPLOSIVE_EFFECT})
-    generated.append(write_db_tsv(effects_table, effects_header, effects_version, [enable_effect]))
-
-    ebv_header, ebv_table, ebv_version, _ = read_tsv("effect_bonus_value_missile_weapon_junctions_tables")
-    ebv_rows = [
-        {
-            "bonus_value_id": "enable",
-            "effect": ENABLE_EXPLOSIVE_EFFECT,
-            "missile_weapon_junction": NEW_MISSILE_WEAPON_JUNCTION_ID,
-        }
-    ]
-    generated.append(write_db_tsv(ebv_table, ebv_header, ebv_version, ebv_rows))
-
-    bundle_header, bundle_table, bundle_version, _ = read_tsv("effect_bundles_tables")
-    bundle_rows = [
-        {
-            "key": ENABLE_EXPLOSIVE_BUNDLE,
-            "localised_description": "",
-            "localised_title": "",
-            "bundle_target": "faction",
-            "priority": "1",
-            "ui_icon": "",
-            "is_global_effect": "false",
-            "show_in_3d_space": "false",
-            "owner_only": "true",
-        }
-    ]
-    generated.append(write_db_tsv(bundle_table, bundle_header, bundle_version, bundle_rows))
-
-    b2e_header, b2e_table, b2e_version, _ = read_tsv("effect_bundles_to_effects_junctions_tables")
-    b2e_rows = [
-        {
-            "effect_bundle_key": ENABLE_EXPLOSIVE_BUNDLE,
-            "effect_key": ENABLE_EXPLOSIVE_EFFECT,
-            "effect_scope": "faction_to_force_own_unseen",
-            "value": "1.0000",
-            "advancement_stage": "start_turn_completed",
-        }
-    ]
-    generated.append(write_db_tsv(b2e_table, b2e_header, b2e_version, b2e_rows))
 
     mount_header, mount_table, mount_version, mount_rows = read_tsv("mounts_tables")
     mount = row_by(mount_rows, "key", original_mount)
@@ -370,7 +443,14 @@ def prepare_sources():
             "missile_weapon": NEW_MISSILE_WEAPON,
         }
     )
-    generated.append(write_db_tsv(engine_table, engine_header, engine_version, [engine]))
+    fire_rain_engine = row_by(engine_rows, "key", FIRE_RAIN_ENGINE)
+    fire_rain_engine.update(
+        {
+            "gun_animation_table": FIRE_RAIN_SINGLE_SHOT_ANIMATION,
+            "missile_weapon": NEW_FIRE_RAIN_MISSILE_WEAPON,
+        }
+    )
+    generated.append(write_db_tsv(engine_table, engine_header, engine_version, [engine, fire_rain_engine]))
 
     articulated_header, articulated_table, articulated_version, articulated_rows = read_tsv(
         "land_unit_articulated_vehicles_tables"
@@ -436,7 +516,32 @@ def prepare_sources():
     ]
     generated.append(write_db_tsv(bullet_table, bullet_header, bullet_version, bullet_rows))
 
-    generated.append(write_campaign_script())
+    generated.append(
+        write_loc_tsv(
+            [
+                {
+                    "key": f"projectile_shot_type_displays_onscreen_name_{NEW_FIRE_RAIN_SHOT_DISPLAY}",
+                    "text": "炎霖火箭",
+                    "tooltip": "false",
+                },
+                {
+                    "key": f"projectile_shot_type_displays_tooltip_text_{NEW_FIRE_RAIN_SHOT_DISPLAY}",
+                    "text": "使用炎霖火箭炮原版弹药，每门火炮每轮发射七枚爆炸火箭。",
+                    "tooltip": "false",
+                },
+                {
+                    "key": f"projectile_shot_type_displays_onscreen_name_{NEW_DOOMROCKET_SHOT_DISPLAY}",
+                    "text": "次元风暴末日火箭",
+                    "tooltip": "false",
+                },
+                {
+                    "key": f"projectile_shot_type_displays_tooltip_text_{NEW_DOOMROCKET_SHOT_DISPLAY}",
+                    "text": "每门炎霖火箭炮每轮单发一枚次元风暴末日火箭；命中后产生大范围魔法爆炸。",
+                    "tooltip": "false",
+                },
+            ]
+        )
+    )
 
     return generated
 
@@ -573,6 +678,34 @@ def encode_db(table: str, version: int, rows: list[dict[str, str]], schema: Sche
     return output
 
 
+def read_mod_loc_tsv(path: Path):
+    lines = path.read_text(encoding="utf-8-sig").splitlines()
+    header = lines[0].split("\t")
+    if header != ["key", "text", "tooltip"]:
+        raise RuntimeError(f"Unexpected Loc header in {path}: {header}")
+    meta = lines[1].split("\t")[0]
+    table, version, internal_path = meta[1:].split(";", 2)
+    if table != "Loc" or int(version) != 1:
+        raise RuntimeError(f"Unexpected Loc metadata in {path}: {meta}")
+    rows = []
+    for line in lines[2:]:
+        if not line:
+            continue
+        values = line.split("\t")
+        rows.append(dict(zip(header, values)))
+    return internal_path.replace("/", "\\"), rows
+
+
+def encode_loc(rows: list[dict[str, str]]) -> bytes:
+    output = struct.pack("<H", 65279) + b"LOC\x00" + struct.pack("<iI", 1, len(rows))
+    for row in rows:
+        for column in ("key", "text"):
+            encoded = row[column].encode("utf-16le")
+            output += struct.pack("<H", len(encoded) // 2) + encoded
+        output += b"\x01" if row.get("tooltip", "false").lower() == "true" else b"\x00"
+    return output
+
+
 def pack_reserved_files():
     notes = b'{\n  "pack_notes": "",\n  "file_notes": {}\n}'
     settings = (
@@ -604,6 +737,9 @@ def build_pack():
     for path in sorted((MOD_ROOT / "db").glob("*/*.tsv")):
         table, version, internal_path, rows = read_mod_tsv(path)
         files[internal_path] = encode_db(table, version, rows, schema)
+    for path in sorted((MOD_ROOT / "text" / "db").glob("*.loc.tsv")):
+        internal_path, rows = read_mod_loc_tsv(path)
+        files[internal_path] = encode_loc(rows)
     for path in sorted((MOD_ROOT / "script").glob("**/*")):
         if path.is_file():
             internal_path = path.relative_to(MOD_ROOT).as_posix().replace("/", "\\")
@@ -642,19 +778,29 @@ def write_readme(generated_paths: list[Path]):
 覆盖原版震旦巨炮：
 
 - 目标单位：`{TARGET_UNIT}`
-- 炮弹弹道：`high` 高角分支测试版，弹速 1000，45 度计算最远约 750m；反推 `gravity=1333.3333`，88 度计算最近约 52.32m（表内取 `minimum_range=53`），`effective_range=750`，`max_elevation=88`。
+- 炮弹弹道：以原版震旦巨炮的 `low` 弹道为基础，弹速 400，最大仰角 45 度；按 45 度理论最远 600m 反推 `gravity=266.6667`。未设置最低仰角，低角解随距离趋近 0 度，表内使用 `minimum_range=0`、`effective_range=600`、`expiry_range=1200`。
 - 巨炮门数：`land_units_tables.num_engines` 4 -> 8；炮组人数 `main_units_tables.num_men` 44 -> 88。
 - 生命值翻倍：炮组实体与火炮实体都使用专用 key 并把 `hit_points` 翻倍；`bonus_hit_points` 同步 48 -> 96。
 - 护甲使用当前原版最高护甲 key：`wh2_main_heavy_metal_160`。
 - 移动速度翻倍：炮组和火炮实体的 `walk_speed`、`run_speed`、`charge_speed` 翻倍；`acceleration` 保持原值。
 - 近战攻防按原版巨炮 +50，冲锋加成 25。
 - 新近战武器 `{NEW_MELEE_WEAPON}`：破甲杀伤 +60。
-- 新远程武器 `{NEW_MISSILE_WEAPON}`：保留原版巨炮弹药表现，远程伤害 x2，炮弹飞行速度固定为 1000，装填时间固定为 6，弹药 x5；弹道为非 fixed 的 `high` 分支，`minimum_range=53`、`effective_range=750`。
-- 追加可切换爆破弹药 `{NEW_MISSILE_WEAPON_EXPLOSIVE}`：参考亚雷鸣炮的 `unit_missile_weapon_junctions_tables` + `missile_weapons_to_projectiles_tables` 链路，直伤按亚雷鸣炮爆破弹比例降为普通弹 50%（`88/352`），并添加半径 7 的范围爆炸（`detonation_damage=50.0000`、`detonation_damage_ap=76.0000`）。
+- 新远程武器 `{NEW_MISSILE_WEAPON}`：保留原版巨炮弹药表现，远程伤害 x2，炮弹飞行速度固定为 400，装填时间固定为 6，弹药 x5；弹道为原版类型的 `low` 分支，`max_elevation=45`、`minimum_range=0`、`effective_range=600`、`expiry_range=1200`。
+- 主武器常驻双弹药：`default_projectile` 为普通炮弹，`missile_weapons_to_projectiles_tables` 为同一主武器追加雷神爆炸弹；直伤按亚雷鸣炮爆破弹比例降为普通弹 50%（`88/352`），并添加半径 7 的范围爆炸（`detonation_damage=50.0000`、`detonation_damage_ap=76.0000`）。不再使用 `unit_missile_weapon_junctions`、enable effect、effect bundle 或战役 Lua，因此战役与遭遇战均可直接显示弹药切换。
 - 巨炮炮组与炮身专用实体 `fire_arc_close` 改为 180 度。
 - 添加抵御冲锋、先锋部署、永不战败、再生，`damage_mod_all=50`，`healing_power=4.0000`。
 - 近战/远程自动分为 1000/2000，招募回合 1。
 - 追加役农长柄矛手的全部招募建筑许可给原版巨炮。
+
+同时覆盖原版炎霖火箭炮 `{FIRE_RAIN_UNIT}`：
+
+- 派生主武器 `{NEW_FIRE_RAIN_MISSILE_WEAPON}`，默认 projectile 使用原版炎霖火箭的专用副本 `{NEW_FIRE_RAIN_PROJECTILE}`，并直接追加末日火箭副弹 `{NEW_FIRE_RAIN_DOOMROCKET_PROJECTILE}`；两种弹药共用原版 84 发弹药池，战役与遭遇战均无需脚本或科技解锁。
+- 原版炎霖 projectile 与斯卡文末日火箭都使用 `shot_type=artillery_explosive`，但本地 RPFM schema 要求常驻主副弹使用不同 shot type。主弹使用已有 `artillery_canister`；副弹借用无需效果解锁的已有 UI 槽 `artillery_poison`，使火箭炮的两个 shot type 与巨炮的 `artillery_default` / `artillery_explosive` 完全不重叠，规避连续换选两种火炮时切弹按钮沿用上一单位名称的 UI 缓存问题。不再新建 shot type enum，避免战斗切换提示退回 `[PH]Projectile Name` / `[PH]Description` 占位模板。
+- 主弹显示为“炎霖火箭”，保留原版弹体、每门每轮 7 枚、伤害与爆炸；副弹显示为“次元风暴末日火箭”，使用斯卡文 `wh2_dlc12_army_abilities_warpstorm_doomrocket` 的弹体、直伤和爆炸。两者各自复制原版死啸者主副弹的有效 display 行，再替换为独立图标、中文名称和描述；基础远程数据由战斗 UI 从实际 projectile 动态生成，description 只追加弹药特性说明。
+- `artillery_poison` 在这里仅作为原版已注册的切弹 UI 枚举槽；末日火箭的 `contact_stat_effect` 仍为空，伤害、爆炸、魔法属性和视觉效果均未改为毒素。
+- 末日火箭副弹沿用炎霖原版发射弹道与装填：`low`、射程 400、最近射程 40、最大仰角 65、弹速 72、默认重力 `-1`、装填 20 秒、`expiry_range=800`。
+- 炎霖炮架改用同一 `grandcannon01` 骨架的单发巨炮动画 `wm_grand_cannon_01_cannon`；主弹以 `projectile_number=7`、`shots_per_volley=1` 一次生成 7 枚，副弹固定为 `projectile_number=1`、`burst_size=1`、`shots_per_volley=1`，因此每门炮每轮只发 1 枚末日火箭。单位保留原版 4 门炮，整队完整齐射仍为 4 枚。
+- 末日火箭使用专用 audio projectile：保留原版飞行事件，但设置 `inflight_only_trigger_once_per_volley=true`，并把自定义音频限制的近/远内外并发上限都设为 1，避免同轮多门炮叠加飞行音效造成延迟卡顿。
 
 生成源文件：
 
